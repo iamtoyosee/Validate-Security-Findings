@@ -26,17 +26,6 @@ export const CAPABILITIES: Capability[] = [
     summary: "Runs Semgrep (--config=auto) and groups duplicate rule hits per location.",
   },
   {
-    id: "upload-preflight",
-    name: "Safe upload preflight",
-    area: "Ingest",
-    status: "client",
-    summary:
-      "Filters out dependency/VCS folders and non-scannable files, blocks secret-bearing files (.env, keys), " +
-      "redacts likely hardcoded credentials, and checks the line limit before anything leaves the browser.",
-    backendWork:
-      "Mirror the same allowlist + size caps server-side (never trust the client), and reject archives/symlinks.",
-  },
-  {
     id: "rulesets",
     name: "Ruleset selection",
     area: "Ingest",

@@ -1,24 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { listSamples } from "../api";
 import { timeAgo } from "../lib/format";
 import type { HistoryEntry } from "../lib/storage";
-import type { ExcludeReason, PreflightReport } from "../lib/uploadSafety";
-import {
-  REASON_LABEL,
-  entriesFromDataTransfer,
-  entriesFromFileList,
-  formatBytes,
-  parseGlobs,
-  runPreflight,
-} from "../lib/uploadSafety";
-import type { SampleApp, ScanOptions, ScannerId, UploadEntry } from "../types";
+import type { SampleApp, ScanOptions, ScannerId } from "../types";
 import { Card, EmptyState, Icon, StatusTag } from "./ui";
 
-type Source = "sample" | "upload" | "import";
+type Source = "sample" | "import";
 
-export type ScanRequest =
-  | { kind: "sample"; sample: SampleApp }
-  | { kind: "upload"; report: PreflightReport; redact: boolean };
+export type ScanRequest = { kind: "sample"; sample: SampleApp };
 
 interface NewScanProps {
   options: ScanOptions;
@@ -34,45 +23,14 @@ export function NewScan({ options, onOptionsChange, onScan, history, onOpenHisto
   const [samples, setSamples] = useState<SampleApp[]>([]);
   const [samplesWaking, setSamplesWaking] = useState(false);
   const [selectedSample, setSelectedSample] = useState<string | null>(null);
-  const [entries, setEntries] = useState<UploadEntry[] | null>(null);
-  // The report remembers which selection + exclusions it was computed for, so a
-  // stale one (new folder picked, preflight still running) is never scannable.
-  const [preflight, setPreflight] = useState<{ entries: UploadEntry[]; globs: string[]; report?: PreflightReport; error?: string } | null>(null);
-  const [redact, setRedact] = useState(true);
-  const [excludeText, setExcludeText] = useState(options.exclude_globs.join("\n"));
 
   useSampleLoader(setSamples, setSamplesWaking);
 
-  // Re-run preflight whenever the selection or exclusions change.
-  const globs = useMemo(() => parseGlobs(excludeText), [excludeText]);
-  useEffect(() => {
-    if (!entries) return;
-    let cancelled = false;
-    runPreflight(entries, globs)
-      .then((report) => !cancelled && setPreflight({ entries, globs, report }))
-      .catch((err) => {
-        if (!cancelled) setPreflight({ entries, globs, error: err instanceof Error ? err.message : "Couldn't read the selected files." });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [entries, globs]);
-  const fresh = preflight && preflight.entries === entries && preflight.globs === globs ? preflight : null;
-  const report = fresh?.report ?? null;
-  const checking = !!entries && !fresh;
-
-  const updateGlobs = (text: string) => {
-    setExcludeText(text);
-    onOptionsChange({ ...options, exclude_globs: parseGlobs(text) });
-  };
-
   const sample = samples.find((s) => s.id === selectedSample);
-  const ready =
-    source === "sample" ? !!sample : source === "upload" ? !!report && report.blockers.length === 0 : false;
+  const ready = source === "sample" && !!sample;
 
   const start = () => {
     if (source === "sample" && sample) onScan({ kind: "sample", sample });
-    if (source === "upload" && report) onScan({ kind: "upload", report, redact });
   };
 
   return (
@@ -99,23 +57,6 @@ export function NewScan({ options, onOptionsChange, onScan, history, onOpenHisto
 
             {source === "sample" && (
               <SampleGrid samples={samples} waking={samplesWaking} selected={selectedSample} onSelect={setSelectedSample} />
-            )}
-
-            {source === "upload" && (
-              <>
-                <Dropzone onEntries={setEntries} hasSelection={!!entries} />
-                {checking && (
-                  <div className="loading-line">
-                    <span className="spinner" /> Checking files…
-                  </div>
-                )}
-                {fresh?.error && (
-                  <div className="notice notice-error preflight-error">
-                    <Icon name="alert" /> {fresh.error}
-                  </div>
-                )}
-                {report && <PreflightReview report={report} redact={redact} onRedactChange={setRedact} />}
-              </>
             )}
 
             {source === "import" && (
@@ -155,28 +96,15 @@ export function NewScan({ options, onOptionsChange, onScan, history, onOpenHisto
         </div>
 
         <aside className="newscan-side">
-          <ScanSettings
-            options={options}
-            onChange={onOptionsChange}
-            excludeText={excludeText}
-            onExcludeChange={updateGlobs}
-            showExcludes={source === "upload"}
-            onOpenRoadmap={onOpenRoadmap}
-          />
+          <ScanSettings options={options} onChange={onOptionsChange} onOpenRoadmap={onOpenRoadmap} />
           <div className="run-box">
             <button type="button" className="btn btn-primary btn-block" disabled={!ready} onClick={start}>
               <Icon name="play" size={14} />
-              {source === "sample" && sample
-                ? `Scan ${sample.name}`
-                : source === "upload" && report
-                  ? `Scan ${report.included.length} files`
-                  : "Run scan"}
+              {source === "sample" && sample ? `Scan ${sample.name}` : "Run scan"}
             </button>
             <p className="run-note">
               <Icon name="lock" size={12} />
-              {source === "upload"
-                ? "Only files listed under “Will upload” leave your browser. The server deletes them after the scan."
-                : "Sample apps are bundled with the server — nothing is uploaded."}
+              Sample apps are bundled with the server — nothing is uploaded.
             </p>
           </div>
         </aside>
@@ -270,153 +198,6 @@ function SampleGrid({
   );
 }
 
-function Dropzone({ onEntries, hasSelection }: { onEntries: (e: UploadEntry[]) => void; hasSelection: boolean }) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [over, setOver] = useState(false);
-
-  useEffect(() => {
-    // `webkitdirectory` has no React prop / TS type, so it's set imperatively.
-    inputRef.current?.setAttribute("webkitdirectory", "");
-    inputRef.current?.setAttribute("directory", "");
-  }, []);
-
-  return (
-    <div
-      className={`dropzone${over ? " over" : ""}${hasSelection ? " compact" : ""}`}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={async (e) => {
-        e.preventDefault();
-        setOver(false);
-        const dropped = await entriesFromDataTransfer(e.dataTransfer.items);
-        if (dropped.length) onEntries(dropped);
-      }}
-    >
-      <input
-        ref={inputRef}
-        type="file"
-        multiple
-        hidden
-        onChange={(e) => e.target.files?.length && onEntries(entriesFromFileList(e.target.files))}
-      />
-      <Icon name="upload" size={hasSelection ? 16 : 22} />
-      <div className="dropzone-text">
-        <strong>{hasSelection ? "Choose a different folder" : "Drop a project folder here"}</strong>
-        {!hasSelection && <span>Python projects up to 5,000 lines. Files are checked in your browser before anything is sent.</span>}
-      </div>
-      <button type="button" className="btn" onClick={() => inputRef.current?.click()}>
-        Browse…
-      </button>
-    </div>
-  );
-}
-
-const REASON_ORDER: ExcludeReason[] = ["sensitive", "excluded-by-you", "dependency", "unsupported", "too-large"];
-
-function PreflightReview({ report, redact, onRedactChange }: { report: PreflightReport; redact: boolean; onRedactChange: (v: boolean) => void }) {
-  const [open, setOpen] = useState<string | null>(null);
-  const groups = REASON_ORDER.map((reason) => ({ reason, files: report.excluded.filter((f) => f.reason === reason) })).filter(
-    (g) => g.files.length > 0,
-  );
-  const secretFiles = new Set(report.secrets.map((s) => s.path)).size;
-
-  return (
-    <div className="preflight">
-      <div className="preflight-head">
-        <div>
-          <span className="preflight-title">
-            <Icon name="folder" /> {report.folderName || "Selected files"}
-          </span>
-          <span className="preflight-sub">
-            {report.totalFiles.toLocaleString()} files found · {report.pythonLines.toLocaleString()} lines of Python
-          </span>
-        </div>
-        <div className="preflight-stat">
-          <strong>{report.included.length}</strong>
-          <span>will upload · {formatBytes(report.includedBytes)}</span>
-        </div>
-      </div>
-
-      {report.blockers.map((b) => (
-        <div key={b} className="notice notice-error">
-          <Icon name="alert" /> {b}
-        </div>
-      ))}
-
-      {report.secrets.length > 0 && (
-        <div className="notice notice-warn">
-          <Icon name="alert" />
-          <div>
-            <strong>
-              {report.secrets.length} possible hardcoded secret{report.secrets.length === 1 ? "" : "s"} in {secretFiles} file
-              {secretFiles === 1 ? "" : "s"}
-            </strong>
-            <ul className="secret-list">
-              {report.secrets.slice(0, 5).map((s) => (
-                <li key={`${s.path}:${s.line}:${s.kind}`}>
-                  <code>
-                    {s.path}:{s.line}
-                  </code>{" "}
-                  — {s.kind}
-                </li>
-              ))}
-              {report.secrets.length > 5 && <li>…and {report.secrets.length - 5} more</li>}
-            </ul>
-            <label className="check">
-              <input type="checkbox" checked={redact} onChange={(e) => onRedactChange(e.target.checked)} />
-              Redact these values before uploading (line numbers are preserved)
-            </label>
-          </div>
-        </div>
-      )}
-
-      <ul className="preflight-groups">
-        <li>
-          <button type="button" className="preflight-group" onClick={() => setOpen(open === "in" ? null : "in")}>
-            <span className="dot dot-ok" />
-            Will upload
-            <span className="count">{report.included.length}</span>
-            <Icon name={open === "in" ? "chevronDown" : "chevronRight"} className="muted" />
-          </button>
-          {open === "in" && (
-            <ul className="file-list">
-              {report.included.map((e) => (
-                <li key={e.path}>
-                  <code>{e.path.split("/").slice(1).join("/") || e.path}</code>
-                </li>
-              ))}
-            </ul>
-          )}
-        </li>
-        {groups.map((g) => (
-          <li key={g.reason}>
-            <button type="button" className="preflight-group" onClick={() => setOpen(open === g.reason ? null : g.reason)}>
-              <span className={`dot ${g.reason === "sensitive" ? "dot-block" : "dot-skip"}`} />
-              {REASON_LABEL[g.reason]}
-              <span className="count">{g.files.length}</span>
-              <Icon name={open === g.reason ? "chevronDown" : "chevronRight"} className="muted" />
-            </button>
-            {open === g.reason && (
-              <ul className="file-list">
-                {g.files.slice(0, 200).map((f) => (
-                  <li key={f.path}>
-                    <code>{f.path}</code>
-                    <span>{f.detail}</span>
-                  </li>
-                ))}
-                {g.files.length > 200 && <li className="muted">…and {g.files.length - 200} more</li>}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------------------
 
 const SCANNERS: { id: ScannerId; name: string; desc: string; live: boolean }[] = [
@@ -436,16 +217,10 @@ const RULESETS = [
 function ScanSettings({
   options,
   onChange,
-  excludeText,
-  onExcludeChange,
-  showExcludes,
   onOpenRoadmap,
 }: {
   options: ScanOptions;
   onChange: (o: ScanOptions) => void;
-  excludeText: string;
-  onExcludeChange: (t: string) => void;
-  showExcludes: boolean;
   onOpenRoadmap: () => void;
 }) {
   return (
@@ -521,22 +296,6 @@ function ScanSettings({
           <StatusTag status="planned" onClick={onOpenRoadmap} />
         </div>
       </fieldset>
-
-      {showExcludes && (
-        <fieldset>
-          <legend>Exclude paths</legend>
-          <textarea
-            className="textarea"
-            aria-label="Exclude paths (one glob per line)"
-            rows={3}
-            spellCheck={false}
-            placeholder={"tests/**\n**/migrations/**"}
-            value={excludeText}
-            onChange={(e) => onExcludeChange(e.target.value)}
-          />
-          <span className="field-hint">One glob per line. Applied before upload.</span>
-        </fieldset>
-      )}
     </Card>
   );
 }

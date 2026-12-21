@@ -1,16 +1,13 @@
 import dataclasses
 import os
-import shutil
-import tempfile
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from semgrep_adapter import from_semgrep, group_raw_results, read_snippet, run_semgrep
-from codebase_source import CodebaseTooLargeError, LocalPathSource
 from reachability.engine import build_call_graph, build_verdict
 
 app = FastAPI()
@@ -53,8 +50,8 @@ app.add_middleware(
 
 
 def run_pipeline(codebase_path: Path) -> dict:
-    """Shared by both /api/scan (an upload) and /api/scan-sample (a bundled demo app) -
-    everything past "here's a directory of Python files on disk" is identical either way.
+    """Runs the full pipeline (Semgrep, grouping, snippets, reachability) on a
+    codebase already on disk. Used by /api/scan-sample.
     """
     raw_results = run_semgrep(codebase_path)
     groups = group_raw_results(raw_results)
@@ -82,32 +79,6 @@ def run_pipeline(codebase_path: Path) -> dict:
         ],
         "reachability": [dataclasses.asdict(v) for v in reachability],
     }
-
-
-@app.post("/api/scan")
-async def scan(files: list[UploadFile]):
-    temp_dir = Path(tempfile.mkdtemp())
-    try:
-        # recreate the uploaded folder's relative structure on disk - resolve and
-        # verify containment first, since an unvalidated filename (e.g. "../../etc/x",
-        # or an absolute path, which Path.__truediv__ lets override the base entirely)
-        # would otherwise let a crafted upload write outside temp_dir.
-        temp_dir_resolved = temp_dir.resolve()
-        for upload in files:
-            dest = (temp_dir / upload.filename).resolve()
-            if not dest.is_relative_to(temp_dir_resolved):
-                raise HTTPException(status_code=400, detail="Invalid file path in upload.")
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(await upload.read())
-
-        try:
-            codebase_path = LocalPathSource(temp_dir).materialize()
-        except CodebaseTooLargeError as e:
-            raise HTTPException(status_code=413, detail=str(e))
-
-        return JSONResponse(run_pipeline(codebase_path))
-    finally:
-        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 @app.get("/api/samples")

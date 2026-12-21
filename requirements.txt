@@ -1,4 +1,14 @@
 fastapi
 uvicorn
-python-multipart
-semgrep==1.174.0
+semgrep==1.190.0
+
+# AI Agent Framework
+langchain>=1.4.2
+langchain-mcp-adapters>=0.3.2
+langchain-openai>=1.6.2
+
+# Observability
+langfuse>=4.16.0
+
+# State Persistence
+langgraph-checkpoint-postgres>=3.1.2

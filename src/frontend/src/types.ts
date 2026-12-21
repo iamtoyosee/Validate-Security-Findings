@@ -134,7 +134,3 @@ export type ScannerId = "semgrep" | "bandit" | "codeql" | "import";
 
 /** A file headed for upload, with the relative path kept separately because
  *  drag-and-dropped files don't carry webkitRelativePath. */
-export interface UploadEntry {
-  path: string;
-  file: File;
-}

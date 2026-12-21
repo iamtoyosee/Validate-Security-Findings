@@ -1,4 +1,4 @@
-import type { SampleApp, ScanOptions, ScanResponse, UploadEntry } from "./types";
+import type { SampleApp, ScanOptions, ScanResponse } from "./types";
 
 // VITE_API_URL: the deployed backend's base URL, e.g. "https://my-backend.onrender.com".
 // Falls back to localhost so `npm run dev` keeps working with no setup.
@@ -23,15 +23,7 @@ async function parseScanResponse(response: Response): Promise<ScanResponse> {
  * `options` rides along as a JSON form field - the backend ignores it today
  * (FastAPI drops undeclared form fields) and can start honoring it per-option.
  */
-export async function scanCodebase(entries: UploadEntry[], options: ScanOptions, signal?: AbortSignal): Promise<ScanResponse> {
-  const formData = new FormData();
-  for (const { path, file } of entries) {
-    formData.append("files", file, path);
-  }
-  formData.append("options", JSON.stringify(options));
-  const response = await fetch(`${API_BASE}/api/scan`, { method: "POST", body: formData, signal });
-  return parseScanResponse(response);
-}
+
 
 export async function listSamples(): Promise<SampleApp[]> {
   const response = await fetch(`${API_BASE}/api/samples`);

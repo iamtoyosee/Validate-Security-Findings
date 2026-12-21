@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import "./App.css";
-import { scanCodebase, scanSample } from "./api";
+import { scanSample } from "./api";
 import { ExploitabilityView } from "./components/ExploitabilityView";
 import { FindingDrawer } from "./components/FindingDrawer";
 import { FindingsTable } from "./components/FindingsTable";
@@ -20,7 +20,6 @@ import { EMPTY_FILTERS, applyFilters } from "./lib/filters";
 import { buildPreviewExploitability } from "./lib/previewData";
 import type { HistoryEntry, ScanTarget, TriageState } from "./lib/storage";
 import { clearHistory, diffScans, loadHistory, previousScanOf, saveToHistory, useTriage } from "./lib/storage";
-import { prepareUpload } from "./lib/uploadSafety";
 import { buildValidated } from "./lib/validated";
 import type { ScanOptions, ScanResponse } from "./types";
 
@@ -93,12 +92,7 @@ function App() {
       await runScan({ kind: "sample", key: `sample:${sample.id}`, label: sample.name }, (signal) =>
         scanSample(sample.id, options, signal),
       );
-    } else {
-      const label = req.report.folderName || "Uploaded files";
-      await runScan({ kind: "upload", key: `upload:${label}`, label }, async (signal) =>
-        scanCodebase(await prepareUpload(req.report, req.redact), options, signal),
-      );
-    }
+    } 
   };
 
   const rescan = () => {
