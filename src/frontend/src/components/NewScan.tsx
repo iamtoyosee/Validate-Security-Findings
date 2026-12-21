@@ -80,21 +80,18 @@ export function NewScan({ options, onOptionsChange, onScan, history, onOpenHisto
       <div className="newscan-intro">
         <h1>Validate scanner findings</h1>
         <p>
-          Run a scan, collapse duplicate rule hits, and trace which findings are actually reachable from an entry point
-          — so engineers spend time on the few that matter.
+          Run a scan with multiple SAST tools, deduplicate findings and trace which findings are actually reachable from an entry point, so engineers spend time on what matters the most.
         </p>
       </div>
 
       <div className="newscan-grid">
         <div className="newscan-main">
-          <Card title="1 · Choose a codebase">
+          <Card title="1 · Choose a codebase to start scan">
             <div className="segmented" role="tablist">
               <SegButton active={source === "sample"} onClick={() => setSource("sample")} icon="box">
                 Sample apps
               </SegButton>
-              <SegButton active={source === "upload"} onClick={() => setSource("upload")} icon="folder">
-                Upload folder
-              </SegButton>
+
               <SegButton active={source === "import"} onClick={() => setSource("import")} icon="file">
                 Import results
               </SegButton>
@@ -244,7 +241,7 @@ function SampleGrid({
     return (
       <div className="loading-line">
         <span className="spinner" />
-        {waking ? "Waking up the server — the free host can take up to a minute…" : "Loading sample apps…"}
+        {waking ? "Our server takes a little nap when nobody's around. Give it a minute to get back to work." : "Loading sample apps… Our server takes a little nap when nobody's around. Give it a minute to get back to work."}
       </div>
     );
   }
