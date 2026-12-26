@@ -1,6 +1,7 @@
 fastapi
 uvicorn
 semgrep==1.190.0
+python-dotenv
 
 # AI Agent Framework
 langchain>=1.4.2
